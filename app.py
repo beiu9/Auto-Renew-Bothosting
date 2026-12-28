@@ -16,6 +16,8 @@ EMAIL         = os.environ.get("EMAIL") or ""           # 邮箱必填，登录�
 PASSWORD      = os.environ.get("PASSWORD") or ""        # 主用密码登录方式, 失败时才使用,必须填写
 TG_CHAT_ID    = os.environ.get("TG_CHAT_ID") or ""      # TG chat id,不填写不通知，需和bot token一起填写生效
 TG_BOT_TOKEN  = os.environ.get("TG_BOT_TOKEN") or ""    # TG bot token 
+WXPUSHER_APP_TOKEN = os.environ.get("WXPUSHER_APP_TOKEN") or ""  # WxPusher appToken，不填写不推送
+WXPUSHER_UID       = os.environ.get("WXPUSHER_UID") or ""        # WxPusher UID，多个用英文逗号分隔
 
 BASE_URL = "https://bot-hosting.net"
 
@@ -23,17 +25,42 @@ if not (EMAIL and PASSWORD):
     print("ℹ️ 未配置 EMAIL 和 PASSWORD,脚本终止。")
     sys.exit(1)
 
-# 发送tg通知
+# 发送 WxPusher 通知
+def send_wxpusher_message(message: str):
+    if not WXPUSHER_APP_TOKEN or not WXPUSHER_UID:
+        print("⚠️ WxPusher 未配置，跳过通知")
+        return
+    uids = [u.strip() for u in WXPUSHER_UID.split(",") if u.strip()]
+    filled = [line for line in message.splitlines() if line.strip()]
+    summary = filled[1] if len(filled) > 1 else (filled[0] if filled else "Bot-hosting 续期通知")
+    try:
+        resp = requests.post("https://wxpusher.zjiecode.com/api/send/message", json={
+            "appToken": WXPUSHER_APP_TOKEN,
+            "content": message,
+            "summary": summary,
+            "contentType": 1,
+            "uids": uids,
+        }, timeout=15)
+        data = resp.json()
+        if data.get("success"):
+            print("✅ WxPusher 通知已发送")
+        else:
+            print(f"❌ WxPusher 发送失败: {data.get('msg') or data}")
+    except Exception as e:
+        print(f"❌ WxPusher 发送失败: {e}")
+
+# 发送tg通知（同时推 WxPusher）
 def send_telegram_message(message: str):
     if not TG_BOT_TOKEN or not TG_CHAT_ID:
         print("⚠️ Telegram 未配置，跳过通知")
-        return
-    url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
-    try:
-        requests.post(url, json={"chat_id": TG_CHAT_ID, "text": message}, timeout=10)
-        print("✅ Telegram 通知已发送")
-    except Exception as e:
-        print(f"❌ Telegram 发送失败: {e}")
+    else:
+        url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendMessage"
+        try:
+            requests.post(url, json={"chat_id": TG_CHAT_ID, "text": message}, timeout=10)
+            print("✅ Telegram 通知已发送")
+        except Exception as e:
+            print(f"❌ Telegram 发送失败: {e}")
+    send_wxpusher_message(message)
 
 # 通知格式
 def format_notification(status: str, extra: str = "", error: str = "", expiry_date: str = "") -> str:
